@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#142944">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Crazy Skiing · First Light</title>
+<style>/*css*/</style>
+</head>
+<body data-state="loading">
+<canvas id="view" aria-label="First-person freeride on a snowy mountain"></canvas>
+<div id="shade"></div>
+<header>
+  <div class="brand"><svg viewBox="0 0 58 32" width="48" aria-hidden="true"><path fill="currentColor" d="M0 29 24 3h9L10 29zm15 0L37 3l16 26H42l-7-12-10 12z"/></svg>CRAZY SKIING</div>
+  <nav>
+    <button id="sound" aria-label="Mute sound" title="Sound (M)"><svg viewBox="0 0 24 24"><path d="M11 4 5.5 9H2v6h3.5l5.5 5z"/><path id="waves" d="M15 8q4 4 0 8m3-11q7 7 0 14"/><path id="muted" hidden d="m16 9 6 6m0-6-6 6"/></svg></button>
+    <button id="settings" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg></button>
+    <button id="fullscreen" aria-label="Toggle full screen" title="Full screen (F)"><svg viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M9 20H4v-5m11 5h5v-5"/></svg></button>
+    <button id="pause" aria-label="Pause" title="Pause (Esc)"><svg viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="3"/></svg></button>
+  </nav>
+</header>
+<main id="menu">
+  <section>
+    <div id="kicker">Freeride &nbsp; / &nbsp; 960 m</div>
+    <h1 id="title">First Light</h1>
+    <p id="message" aria-live="polite"></p>
+    <div class="actions">
+      <button id="play"><span id="label">Drop in</span><svg viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
+      <button id="guide"><svg viewBox="0 0 24 24"><path d="M6 4 20 12 6 20z"/></svg>Guided run</button>
+      <button id="restart" hidden>Restart</button>
+    </div>
+  </section>
+  <div class="help">
+    <div><kbd>A</kbd><kbd>D</kbd> Carve</div><div><kbd>W</kbd> Tuck</div><div><kbd>S</kbd> Brake</div><div><kbd>Space</kbd> Jump</div>
+  </div>
+  <p class="touch">Drag left or right to carve</p>
+</main>
+<div id="notice" hidden></div>
+<div id="hud"><b id="speed">0</b> km/h <span id="progress"></span></div>
+<div id="touch" class="touch"><button id="brake">Brake</button><button id="tuck">Tuck</button><button id="jump">Jump</button></div>
+<div id="loading" role="status">Preparing the mountain…</div>
+<dialog id="panel">
+  <form method="dialog"><button aria-label="Close settings"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></svg></button></form>
+  <h2>Settings</h2>
+  <label>Graphics<select id="quality"><option value="auto">Automatic</option><option value="low">Performance</option><option value="high">High</option></select></label>
+  <label>Speed and distance<input type="checkbox" id="stats" checked></label>
+  <label>Reduce camera motion<input type="checkbox" id="motion"></label>
+  <label>Show frame rate<input type="checkbox" id="meter"></label>
+  <p class="desktop">Arrow keys also steer, tuck and brake. Press Esc to pause, R to restart or H to hide the speed display.</p>
+  <p class="touch">Drag to steer. Lift your finger to straighten up. Hold Tuck for speed or Brake to slow down.</p>
+<button id="fromTop" hidden>Start a guided run from the top</button>
+</dialog>
+<output id="fps" hidden></output>
+<script>/*js*/</script>
+<!--credits-->
+</body></html>
