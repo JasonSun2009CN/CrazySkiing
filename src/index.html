@@ -3,16 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#142944">
+<meta name="theme-color" content="#112642">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>Crazy Skiing · First Light</title>
+<title>Crazy Skiing</title>
 <style>/*css*/</style>
 </head>
 <body data-state="loading">
-<canvas id="view" aria-label="First-person freeride on a snowy mountain"></canvas>
+<canvas id="view" aria-label="First-person downhill skiing"></canvas>
 <div id="shade"></div>
 <header>
   <div class="brand"><svg viewBox="0 0 58 32" width="48" aria-hidden="true"><path fill="currentColor" d="M0 29 24 3h9L10 29zm15 0L37 3l16 26H42l-7-12-10 12z"/></svg>CRAZY SKIING</div>
+  <div id="modes" role="group" aria-label="Choose mode">
+    <button id="freeride" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M2 19 11 4l4 7 2-3 6 11zM7 11l4 2 4-2"/></svg>Freeride</button>
+    <button id="track" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M5 21V4m0 1q4-3 8-1.5T21 3v10q-4 2-8 1t-8 1z"/></svg>Track</button>
+  </div>
   <nav>
     <button id="sound" aria-label="Mute sound" title="Sound (M)"><svg viewBox="0 0 24 24"><path d="M11 4 5.5 9H2v6h3.5l5.5 5z"/><path id="waves" d="M15 8q4 4 0 8m3-11q7 7 0 14"/><path id="muted" hidden d="m16 9 6 6m0-6-6 6"/></svg></button>
     <button id="settings" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg></button>
@@ -22,22 +26,40 @@
 </header>
 <main id="menu">
   <section>
-    <div id="kicker">Freeride &nbsp; / &nbsp; 960 m</div>
+    <div id="kicker"></div>
     <h1 id="title">First Light</h1>
     <p id="message" aria-live="polite"></p>
+    <p id="detail"></p>
     <div class="actions">
       <button id="play"><span id="label">Drop in</span><svg viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
       <button id="guide"><svg viewBox="0 0 24 24"><path d="M6 4 20 12 6 20z"/></svg>Guided run</button>
       <button id="restart" hidden>Restart</button>
+      <button id="home" hidden>Routes</button>
     </div>
   </section>
+  <div id="routes" role="group" aria-label="Choose route">
+    <button id="first" aria-pressed="true"><span>First Light</span></button>
+    <button id="ember" aria-pressed="false"><span>Ember Pass</span></button>
+    <button id="aurora" aria-pressed="false"><span>Aurora</span></button>
+    <button id="snow" aria-pressed="false"><span>Snowfall</span></button>
+  </div>
+</main>
+<footer>
   <div class="help">
     <div><kbd>A</kbd><kbd>D</kbd> Carve</div><div><kbd>W</kbd> Tuck</div><div><kbd>S</kbd> Brake</div><div><kbd>Space</kbd> Jump</div>
   </div>
   <p class="touch">Drag left or right to carve</p>
-</main>
-<div id="notice" hidden></div>
+  <div id="record"></div>
+</footer>
+<div id="notice" role="status" hidden></div>
+<div id="countdown" hidden></div>
 <div id="hud"><b id="speed">0</b> km/h <span id="progress"></span></div>
+<div id="race" hidden>
+  <div><strong id="timer">00:00.00</strong><span id="penalty"></span></div>
+  <div id="gates"></div>
+</div>
+<div id="feedback" hidden></div>
+<div id="direction" hidden></div>
 <div id="touch" class="touch"><button id="brake">Brake</button><button id="tuck">Tuck</button><button id="jump">Jump</button></div>
 <div id="loading" role="status">Preparing the mountain…</div>
 <dialog id="panel">
@@ -49,7 +71,8 @@
   <label>Show frame rate<input type="checkbox" id="meter"></label>
   <p class="desktop">Arrow keys also steer, tuck and brake. Press Esc to pause, R to restart or H to hide the speed display.</p>
   <p class="touch">Drag to steer. Lift your finger to straighten up. Hold Tuck for speed or Brake to slow down.</p>
-<button id="fromTop" hidden>Start a guided run from the top</button>
+  <p>Track adds three seconds for every missed pair of flags. Unassisted runs without recoveries qualify for a personal best.</p>
+  <button id="fromTop" hidden>Start a guided run from the top</button>
 </dialog>
 <output id="fps" hidden></output>
 <script>/*js*/</script>
