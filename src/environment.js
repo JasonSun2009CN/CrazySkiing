@@ -4,7 +4,7 @@ const {abs,sin,cos,hypot} = Math
 // Coordinates here are shared by rendering, shadow projection and collisions.
 // Each course has a fixed seed so time trials can be repeated on the same snow.
 export function landscape(course) {
-  const {alpine,resort,night,storm,center,height,clearing,finish,gates,track}=course
+  const {alpine,resort,night,storm,center,height,clearing,finish,gates,track,raceClear}=course
   const rand=random(course.route.seed)
   const trees=[], rocks=[], cabins=[], lights=[], lifts=[], poles=[], obstacles=[]
   const sun=storm?[.41,.82,.21]:night?[.8,.59,.47]:resort?[.88,.31,.48]:[.965,.335,.53]
@@ -13,8 +13,15 @@ export function landscape(course) {
     if(abs(object.x)<95 && object.s<=finish+15 && object.radius>0)obstacles.push(object)
     return object
   }
-  function outcrop(x,s,w,h,depth,tilt=0,buried=false){
-    const y=ground(x,s)
+  function outcrop(x,s,w,h,depth,tilt=0,buried=false,base){
+    // This also covers the hand-placed rocks below the takeoff. Keep the
+    // whole face clear even where the gate sits on the outside of a bend.
+    if(track && !buried && s>=course.route.firstGate-14 && s<finish){
+      const line=center(s),side=x<line?-1:1
+      const edge=raceClear+1.22*w+abs(tilt*h)+.35*depth
+      if(abs(x-line)<edge)x=line+side*edge
+    }
+    const y=base??ground(x,s)
     rocks.push(register({x,s,y,w,h,depth,tilt,seed:rand()*1940,radius:buried?0:Math.min(12,Math.min(w,depth)*.73+.28)}))
   }
   if(alpine){
@@ -75,9 +82,10 @@ export function landscape(course) {
       for(let i=0;i<=10;i++){
         let s=start+i*target
         const x=x1+(x2-x1)*(s-start)/(end-start)
-        if(abs(x-center(s))<19)continue
+        const radius=i===0||i===10?5:1.03
+        if(abs(x-center(s))<Math.max(19,raceClear+radius))continue
         const y=ground(x,s)
-        towers.push(register({x,s,y,h:14.7,radius:i===0||i===10?5:1.03}))
+        towers.push(register({x,s,y,h:14.7,radius}))
       }
       for(let n=1;n<towers.length;n++){
         const a=towers[n-1],b=towers[n]
@@ -118,6 +126,7 @@ export function landscape(course) {
   }
   const occupancy=new Set()
   function pine(x,s,h){
+    if(track && s<finish && abs(x-center(s))<raceClear)return
     const key=Math.floor(s*.48)*500+Math.floor(x*.48)
     if(occupancy.has(key))return
     if(resort){
@@ -171,6 +180,30 @@ export function landscape(course) {
     }
   }
 
+  // Leave room for a wide skid even if the skier misses the arch. Keep
+  // trees and buildings on the ski side of the water.
+  const remove=new Set()
+  for(const list of [rocks,trees,lights,poles,cabins]){
+    for(let i=list.length-1;i>=0;i--){
+      const o=list[i]
+      const pad=o.w??o.radius??0
+      if(o.s>finish-7-pad&&abs(o.x)<96+pad&&o.s<finish+230 ||
+         o.s>finish&&o.s>=course.shore(o.x)-1.5*pad-1.5){
+        remove.add(o)
+        list.splice(i,1)
+      }
+    }
+  }
+  for(let i=obstacles.length-1;i>=0;i--)if(remove.has(obstacles[i]))obstacles.splice(i,1)
+  // Only the shoulders of the piste border the lake. No secondary
+  // island, forest, rocks or far-bank meshes are drawn in the water.
+  for(const side of [-1,1]){
+    for(let i=0;i<72;i++){
+      const x=side*(111+rand()*192),w=1.2+rand()**2*6
+      const s=course.shore(x)-w*1.55-2-rand()*24
+      outcrop(x,s,w,.77*w,.74*w,(rand()-.5)*.26,true)
+    }
+  }
   const sort=(a,b)=>a.s-b.s
   return {trees:trees.sort(sort),rocks:rocks.sort(sort),lights,cabins,lifts,poles,gates,
     obstacles:obstacles.sort(sort),sun}

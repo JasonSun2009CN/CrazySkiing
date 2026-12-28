@@ -1,6 +1,8 @@
 import * as T from 'three'
+import {gateControls,readSetup} from './settings.js'
 import {world} from './world.js'
 import {sight} from './camera.js'
+import {stopMotion,finishCamera} from './finish.js'
 import {initial,step,guide,createCourse,routes,clamp,STEP} from './course.js'
 import {landscape} from './environment.js'
 import {timing,scoreGate,stopwatch,getBest,submit,MISS_SECONDS} from './race.js'
@@ -20,6 +22,7 @@ const write=(id,text)=>{if($(id).textContent!==text)$(id).textContent=text}
 let state='loading',course,env,mountain,p,race,renderer,gear,snow
 let enabled=true,drag=null,turn=0,jump=false,dirty=true,autoPixels=930000
 let guided=false,assisted=false,retries=0,countdown=0,previousBest
+let ending=null,filmTime=0
 let elapsed=0,frames=0,clock=0,accumulator=0,lastFrame=0
 $('motion').checked=matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -69,6 +72,11 @@ function describe(){
       personalBest?'New personal best':best?'Personal best  '+stopwatch(best.time):''
   }
   const record=getBest(course)
+  $('gateSetup').hidden=state!=='ready'||!track
+  const {spacing,minWidth,maxWidth}=course.setup
+  const widths=minWidth===maxWidth?minWidth:minWidth+'–'+maxWidth
+  write('layout',spacing+' m apart · '+widths+' m wide')
+  if(state==='ready'&&record)summary[3]='Personal best  '+stopwatch(record.time)
   write('record',record?'Best  ·  '+stopwatch(record.time):'')
   for(const [i,id] of ['kicker','title','message','detail','label'].entries())write(id,summary[i])
   $('restart').hidden=['ready','finish'].includes(state)
@@ -89,9 +97,17 @@ function change(next){
     return
   }
   if(state!=='loading')describe()
+  if(state==='finish'){
+    ending=stopMotion(course,p)
+    filmTime=0
+    document.body.dataset.film='true'
+    write('finalClock',stopwatch(p.time+race.penalty))
+  }
 }
 
 function resetSession(auto=false,retry=false){
+  ending=null
+  delete document.body.dataset.film
   const before=p
   p=initial(course,retry?Math.max(0,p.s-22):0)
   if(retry){
@@ -127,14 +143,16 @@ function start(restart=false,auto=false){
 }
 
 async function select(route,track){
-  if(mountain&&route===course.route&&track===course.track)return
+  const setup=readSetup(route)
+  if(mountain&&route===course.route&&track===course.track&&
+    setup.width===course.setup.width&&setup.spacing===course.setup.spacing&&setup.profile===course.setup.profile)return
   state='loading'
   document.body.dataset.state=state
   write('loading','Preparing '+route.name+'…')
   await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
   mountain?.dispose()
   mountain=null
-  course=createCourse(route,track)
+  course=createCourse(route,track,setup)
   env=landscape(course)
   mountain=await world(course,env,renderer.capabilities.maxTextureSize)
   document.body.dataset.track=String(track)
@@ -143,6 +161,11 @@ async function select(route,track){
   $('freeride').setAttribute('aria-pressed',String(!track))
   $('track').setAttribute('aria-pressed',String(track))
   resetSession()
+  await mountain.prepare(renderer,eye.camera,lowQuality())
+  // Paint once behind the loading screen. Input can now start from a fully
+  // rendered summit, including after switching tracks or changing spacing.
+  drawSlope(0,controls())
+  await new Promise(requestAnimationFrame)
   change('ready')
 }
 
@@ -156,8 +179,15 @@ routes.forEach((route,i)=>{
   b.title=route.terrain
   b.onclick=()=>choose(route,course.track)
 })
+const gatePanel=gateControls(()=>course,()=>choose(course.route,true))
 $('track').onclick=()=>choose(course.route,true)
 $('freeride').onclick=()=>choose(course.route,false)
+function skipFinish(){
+  if(!ending)return
+  filmTime=ending.duration
+  dirty=true
+}
+$('skip').onclick=skipFinish
 $('home').onclick=home
 $('guide').onclick=()=>start(false,true)
 $('fromTop').onclick=()=>{menu.close();start(true,true)}
@@ -184,7 +214,12 @@ $('fullscreen').onclick=async()=>{
 addEventListener('blur',pause)
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()})
 addEventListener('keydown',e=>{
-  if(e.altKey||e.ctrlKey||e.metaKey||menu.open||state==='loading')return
+  if(e.altKey||e.ctrlKey||e.metaKey||menu.open||gatePanel.open||state==='loading')return
+  if(document.body.dataset.film&&['Space','Enter','Escape'].includes(e.code)){
+    e.preventDefault()
+    if(!e.repeat)skipFinish()
+    return
+  }
   if(['Enter','Space'].includes(e.code)&&e.target.closest('button')&&e.target.matches(':focus-visible'))return
   if(['Space','ArrowLeft','ArrowRight','ArrowDown','ArrowUp'].includes(e.code))e.preventDefault()
   if(e.repeat)return
@@ -320,9 +355,11 @@ function frameMeter(delta){
 function frame(now){
   const frameTime=Math.max(0,(now-lastFrame)*.001)
   const delta=Math.min(frameTime,.25)
-  lastFrame=now
+  // A queued animation timestamp can predate the play gesture, especially
+  // while the audio device wakes up. Never charge that time to the skier.
+  lastFrame=Math.max(lastFrame,now)
   if(state==='loading'||!mountain)return
-  if(state!=='play'&&!dirty)return
+  if(state!=='play'&&!dirty&&!document.body.dataset.film)return
   dirty=false
   const input=controls()
   if(state==='play'){
@@ -330,9 +367,26 @@ function frame(now){
     run(input,delta)
     frameMeter(frameTime)
   }
+  drawSlope(delta,input)
+}
+
+function lowQuality(){
+  return canvas.height*canvas.width<610000||$('quality').value==='low'
+}
+
+function drawSlope(delta,input){
   const motion=$('motion').checked?.22:1
+  const low=lowQuality()
+  if(ending){
+    filmTime=Math.min(ending.duration,filmTime+delta)
+    const shot=ending.sample(filmTime)
+    finishCamera(eye.camera,course,ending,shot,motion<1)
+    mountain.draw(renderer,eye.camera,shot,clock+filmTime,low,ending)
+    audio.update({...shot,time:p.time+filmTime,landing:shot.skid*.49},shot.speed>0,shot.skid,enabled)
+    if(filmTime===ending.duration)delete document.body.dataset.film
+    return
+  }
   const {tuck,brake}=eye.update(course,p,input,delta,eye.camera.aspect,motion,state==='crash')
-  const low=canvas.height*canvas.width<610000||$('quality').value==='low'
   const light=mountain.draw(renderer,eye.camera,p,clock,low)
   gear(renderer,p,clock,eye.camera.aspect,tuck,brake,light,motion,course,delta)
   snow(renderer,p,brake,delta,course,motion)

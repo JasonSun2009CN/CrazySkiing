@@ -35,7 +35,7 @@ try{
   await page.waitForSelector('body[data-state=pause] #play')
   await page.tap('#settings')
   await page.selectOption('#quality','low')
-  await page.tap('dialog button')
+  await page.tap('#panel[open] [aria-label="Close settings"]')
   await page.tap('#play')
   await page.setViewportSize({width:390,height:844})
   await snap('portrait')

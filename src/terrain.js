@@ -1,6 +1,6 @@
 import * as T from 'three'
-import {clamp,ease,lowerBound} from './course.js'
-import {mesh,uniform} from './scenery.js'
+import {mesh,uniform,distanceFade} from './scenery.js'
+import {span,tile} from './grid.js'
 
 // One channel of a light map per mountain. Resolution is independent of
 // display scale. A reduced silhouette of each tree is projected once.
@@ -69,15 +69,20 @@ export function shadows(course,env,assets,textureLimit) {
     ctx.beginPath()
     ctx.ellipse(x,s,w*.34,w*.31,0,0,Math.PI*2);ctx.fill()
   }
-  const data=ctx.getImageData(0,0,width,height).data
-  const red=new Uint8Array(width*height)
-  for(let i=0;i<red.length;i++)red[i]=data[i*4]
+  function readLightMap(){
+    const data=ctx.getImageData(0,0,c.width,c.height).data
+    const red=new Uint8Array(c.width*c.height)
+    for(let i=0;i<red.length;i++)red[i]=data[i*4]
+    const texture=new T.DataTexture(red,c.width,c.height,T.RedFormat)
+    texture.needsUpdate=true
+    texture.magFilter=T.LinearFilter
+    texture.minFilter=T.LinearMipmapLinearFilter
+    texture.generateMipmaps=true
+    return texture
+  }
+  const shade=readLightMap()
+  const red=shade.image.data
   c.width=c.height=1
-  const shade=new T.DataTexture(red,width,height,T.RedFormat)
-  shade.needsUpdate=true
-  shade.magFilter=T.LinearFilter
-  shade.minFilter=T.LinearMipmapLinearFilter
-  shade.generateMipmaps=true
   return {
     shade:uniform(shade),
     mapScale:uniform(new T.Vector2(1/208,1/length)),
@@ -92,8 +97,10 @@ const snowShader=`
   uniform vec2 mapScale;
   uniform vec3 feet;
   uniform float bank;
-  uniform float heightOverSnow;
+  uniform float heightOverSnow,externalView;
   uniform float groomed;
+  uniform mat4 lightProjection;
+  uniform sampler2D skierMask;
   float segment(vec2 p,vec2 a,vec2 b) {
     vec2 ab=b-a;
     return length(p-a-ab*clamp(dot(p-a,ab)/dot(ab,ab),0.,1.));
@@ -119,8 +126,10 @@ const snowShader=`
     float powder=(.39*flake+.29*crust+.027*(drift.z-.5)) + .038*(grain1.r-.5);
     float shadeMap=texture2D(shade,(uv+vec2(104.,24.))*mapScale).r;
     shadeMap=mix(shadeMap,1.,max(smoothstep(83.,102.,abs(uv.x)),smoothstep(.966,1.,(uv.y+24.)*mapScale.y)));
+    float shoreDist=uv.y-finishLine;
+    float shore=smoothstep(-48.,66.,shoreDist);
     vec2 p=uv-vec2(feet.x,-feet.z);
-    if(d<6.){
+    if(d<6. && externalView<.5){
       // Pole, shoulder, skis and head are projected toward the shady side.
       vec2 head=vec2(-2.48+bank*.28,-.42);
       float body=min(length(p-head)-.19,segment(p,head*.34,head*.83)-.216);
@@ -130,6 +139,15 @@ const snowShader=`
       body=min(body,segment(p,head*.69+vec2(-.45,.57),vec2(-.8,.24))-.022);
       body=min(body,min(segment(p,vec2(-.16,0.),vec2(-.29,1.3)),segment(p,vec2(.16,0.),vec2(.05,1.3)))-.075);
       shadeMap=min(shadeMap,smoothstep(-.035,.04,body)+clamp(heightOverSnow*.9,0.,1.));
+    }
+    if(externalView>.5 && dot(p,p)<55.){
+      vec2 proj=(lightProjection*vec4(vP,1.)).xy*.5+.5;
+      vec2 blur=vec2(.0024,0.);
+      float cover=texture2D(skierMask,proj).r*.32+
+        .17*(texture2D(skierMask,proj+blur).r+texture2D(skierMask,proj-blur).r+
+             texture2D(skierMask,proj+blur.yx).r+texture2D(skierMask,proj-blur.yx).r);
+      float contact=exp(-dot(p,p)*3.9)*.55;
+      shadeMap*=1.-max(cover*.89,contact);
     }
     float light=dot(n,sun)+powder*.66;
     float direct=smoothstep(-.11,.405,light)*(.707+.369*light)*(.029+.971*shadeMap)*lee;
@@ -146,7 +164,7 @@ const snowShader=`
     float rock=smoothstep(.345,.566,1.-n.y+(noiseRock-.31)*.31+crust*.65);
     vec3 stone=(.45*ambient+direct*sunlight)*(.087+noiseRock*.68);
     float glitter=smoothstep(.945,.996,grain1.w)*smoothstep(.57,.74,drift.b)*direct*.34;
-    float brushed=inside*groomed;
+    float brushed=inside*groomed*smoothstep(.67,2.1,vP.y-waterLevel);
     #ifdef MORNING
       brushed*=smoothstep(68.,145.,uv.y);
     #endif
@@ -158,84 +176,25 @@ const snowShader=`
       float blur=d*d*.000005;
       float turns=pairedRuts(trail-3.6*sin(uv.y*.064)-1.57+crust*.12,blur)+
                   pairedRuts(trail+5.8*sin(uv.y*.041+.56)+3.1+flake*.13,blur);
-      powder+=turns*fade*(.52+.44*sin(uv.y*.037))*(.75+crust*1.18);
+      powder+=turns*fade*smoothstep(1.73,3.6,vP.y-waterLevel)*(.52+.44*sin(uv.y*.037))*(.75+crust*1.18);
     }
     vec3 c=mix(snow*(1.+powder)+glitter,stone,rock);
     #ifdef NIGHT
       c+=vec3(.135,.048,.14)*.17+vec3(.041,.143,.122)*(.33+.17*sin(uv.x*.05+uv.y*.042+clock*.36));
       c+=spot*vec3(1.,.378,.084)*(.88+.32*flake);
     #endif
-    gl_FragColor=vec4(fog(c,d),1.);
+    float rim=1.-smoothstep(.014,.14,vP.y-waterLevel+crust*.16);
+    c=mix(c,shadowSnow*vec3(.68,.85,.95)+powder*.47,rim*.78);
+    #ifndef STORM
+      // Let the near treeline separate from the hazy mountain backdrop.
+      c*=1.-shore*(1.-shadeMap)*.22;
+      c=mix(fog(c,d),c,.39*shore);
+    #else
+      c=fog(c,d);
+    #endif
+    gl_FragColor=vec4(valley(c,vP),1.);
   }
 `
-
-const span=32
-// Keep only the ground currently in view. At each boundary the two levels of
-// detail share their edge vertices, so there is no crack between neighbours.
-function tile(course,env,start,near) {
-  const xs=[0]
-  const opening=course.alpine&&start<160
-  for(let x=0;x<442;){
-    x+=opening&&x<12?.245:x<33?.63:x<82?1.23:x<143?3.5:9
-    xs.push(x);xs.unshift(-x)
-  }
-  const width=xs.length
-  const rows=near?(opening&&start<64?76:42):8
-  const vertices=new Float32Array(width*(rows+1)*3),normals=new Float32Array(vertices.length)
-  const attr=new Float32Array(width*(rows+1)*4)
-  const indices=new Uint32Array(width*rows*6)
-  const ds=span/rows
-  let index=0
-  const [a,b,c]=env.sun
-  const sunSlope=(b+c*course.route.grade)/a
-  const nextLight=lowerBound(env.lights,start-18)
-  for(let j=0;j<=rows;j++){
-    const s=start+j*ds, sample=course.row(s), center=course.center(s),clearing=course.clearing(s)
-    let horizon=-Infinity
-    for(let i=width-1;i>=0;i--){
-      const x=xs[i],idx=j*width+i,y=sample(x)
-      vertices[idx*3]=x
-      vertices[idx*3+1]=y
-      vertices[idx*3+2]=-s
-      if(j&&i){
-        indices[index++]=idx-width-1;indices[index++]=idx-width;indices[index++]=idx
-        indices[index++]=idx-width-1;indices[index++]=idx;indices[index++]=idx-1
-      }
-      horizon=Math.max(y,horizon-sunSlope*(xs[i+1]-x||0))
-      let glow=0
-      if(course.night){
-        for(let k=nextLight;k<env.lights.length;k++){
-          const lamp=env.lights[k]
-          if(lamp.s>s+18)break
-          const r=(lamp.x-x)**2+(lamp.s-s)**2
-          if(r<200)glow+=.74*Math.exp(-r*.064)+.13*Math.exp(-r*.022)
-        }
-      }
-      attr[idx*4]=x-center
-      attr[idx*4+1]=glow
-      attr[idx*4+2]=1-ease(.02,1.53,horizon-y)
-      attr[idx*4+3]=clearing
-    }
-  }
-  for(let j=0;j<=rows;j++){
-    const seam=j===0||j===rows
-    const before=seam?course.row(start+j*ds-.42):null
-    const after=seam?course.row(start+j*ds+.42):null
-    for(let i=0;i<width;i++){
-      const k=(j*width+i)*3
-      const dy=seam?(after(xs[i])-before(xs[i]))/.84:(vertices[k+width*3+1]-vertices[k-width*3+1])/(ds*2)
-      const dx=i&&i<width-1?(vertices[k+4]-vertices[k-2])/(xs[i+1]-xs[i-1]):0
-      const inv=1/Math.sqrt(1+dx*dx+dy*dy)
-      normals[k]=-dx*inv;normals[k+1]=inv;normals[k+2]=dy*inv
-    }
-  }
-  const g=new T.BufferGeometry()
-  g.setAttribute('position',new T.BufferAttribute(vertices,3))
-  g.setAttribute('normal',new T.BufferAttribute(normals,3))
-  g.setAttribute('data',new T.BufferAttribute(attr,4))
-  g.setIndex(new T.BufferAttribute(indices,1))
-  return g
-}
 
 export function terrain(scene,course,env,uniforms,lightCode){
   const material=new T.ShaderMaterial({
@@ -248,27 +207,38 @@ export function terrain(scene,course,env,uniforms,lightCode){
         vP=position;vN=normal;vData=data;
         gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);
       }`,
-    fragmentShader:lightCode+snowShader
+    fragmentShader:lightCode+distanceFade+snowShader
   })
   const tiles=new Map()
-  let last
-  return s=>{
+  const baseStart=Math.floor(course.finish/span)*span
+  const beach=mesh(scene,tile(course,env,baseStart,false,true),material)
+  let last,lastFront
+  function update(s){
+    const to=s+uniforms.horizon.value.y+10
+    beach.visible=to>=baseStart
     const base=Math.floor(s/span)*span
-    if(base===last)return
+    const front=Math.min(baseStart-span,Math.floor(to/span)*span)
+    if(base===last&&front===lastFront)return
     last=base
+    lastFront=front
+    // Keep the upper slope as the skier reaches the lake, where the camera
+    // will swing around to face uphill. Distant rows have lower detail.
+    const back=Math.min(base-span,Math.floor((course.finish-330)/span)*span)
+    const detailed=start=>start>=base-2*span&&start<=base+2*span
     for(const [start,m] of tiles){
-      if(start<base-span || start>base+15*span || (start<=base+2*span)!==m.userData.near){
+      if(start<back || start>front || detailed(start)!==m.userData.near){
         scene.remove(m)
         m.geometry.dispose()
         tiles.delete(start)
       }
     }
-    for(let start=base-span;start<=base+15*span;start+=span){
+    for(let start=back;start<=front;start+=span){
       if(tiles.has(start))continue
-      const near=start<=base+2*span
+      const near=detailed(start)
       const m=mesh(scene,tile(course,env,start,near),material)
       m.userData.near=near
       tiles.set(start,m)
     }
   }
+  return {update}
 }

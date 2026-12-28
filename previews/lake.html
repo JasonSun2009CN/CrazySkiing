@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>First Light · 湖景对比</title>
+<style>
+  *{box-sizing:border-box}
+  html{color-scheme:dark;background:#08121d;color:#edf6fb;font:15px/1.5 system-ui,sans-serif}
+  body{margin:0;min-height:100svh;display:grid;place-items:center;padding:16px max(env(safe-area-inset-right),16px) 16px max(env(safe-area-inset-left),16px)}
+  main{width:min(1440px,100%,calc((100svh - 162px)*1.8344));min-width:min(100%,650px)}
+  header,footer,nav{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+  header,footer{justify-content:space-between}
+  h1{font-size:18px;font-weight:680;letter-spacing:.01em;margin:0}
+  header nav{gap:3px;background:#172737;padding:3px;border-radius:12px}
+  button{color:#d3e1ed;background:transparent;border:0;border-radius:9px;font:inherit;font-weight:580;padding:8px 16px;cursor:pointer}
+  button[aria-pressed=true]{background:#e4f4fa;color:#092231}
+  button:focus-visible,.frame:focus-within{outline:3px solid #f78c43;outline-offset:3px}
+  .frame{position:relative;overflow:hidden;aspect-ratio:1440/785;border-radius:10px;margin:14px 0;--split:49%;background:#101d2f;isolation:isolate}
+  img,input{position:absolute;inset:0;width:100%;height:100%;margin:0}
+  img{user-select:none;pointer-events:none}
+  #old{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+  .seam{position:absolute;top:0;bottom:0;width:2px;background:white;left:var(--split);transform:translateX(-50%);box-shadow:0 0 6px #05142275}
+  .seam span{display:grid;place-items:center;position:absolute;left:50%;top:68%;transform:translate(-50%,-50%);width:44px;height:44px;border-radius:50%;background:#fff;box-shadow:0 2px 12px #06142455}
+  .tag{position:absolute;bottom:12px;left:12px;background:#071927ca;border:1px solid #d3f3ff3b;font-size:13px;padding:4px 10px;border-radius:6px}
+  .right{left:auto;right:12px}
+  input{cursor:ew-resize;opacity:0;touch-action:pan-y}
+  footer{color:#aec6d7;font-size:14px}
+  a{color:#e1f3fc;text-decoration-thickness:1px;text-underline-offset:4px}
+  @media(max-width:580px){h1{font-size:16px}button{padding:8px 11px}header nav{width:100%}button{flex:1}.tag{bottom:6px;left:6px;font-size:12px;padding:2px 8px}.right{left:auto;right:6px}.seam span{width:32px;height:32px}}
+  @media(max-height:510px) and (orientation:landscape){body{padding-block:6px}h1{font-size:15px}main{width:min(100%,calc((100svh - 96px)*1.8344));min-width:0}header,footer{font-size:12px;gap:5px}.frame{margin:6px 0}button{padding:5px 10px}}
+</style>
+<main>
+  <header>
+    <h1>First Light · 湖景对比</h1>
+    <nav aria-label="选择观察位置">
+      <button data-src="approach" aria-pressed="true">还剩 195 米</button>
+      <button data-src="lakeshore" aria-pressed="false">湖边刹停</button>
+    </nav>
+  </header>
+  <div class="frame">
+    <img id="now" src="approach.jpg" alt="新版湖面和岸边树林">
+    <img id="old" src="approach-before.jpg" alt="旧版湖面">
+    <div class="tag">旧版</div><div class="tag right">新版</div>
+    <div class="seam" aria-hidden="true"><span>
+      <svg width="26" height="18" viewBox="0 0 26 18" fill="none" stroke="#173449" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="m8 4-5 5 5 5m10-10 5 5-5 5"/></svg>
+    </span></div>
+    <input type="range" min="0" max="100" value="49" aria-label="旧版显示比例">
+  </div>
+  <footer><span>拖动分界线对比两次 Brave 游戏截图</span><nav><a href="lakeshore.mp4">看滑行录像</a><a href="../CrazySkiing.html">打开游戏</a></nav></footer>
+</main>
+<script>
+const slider=document.querySelector('input')
+const tags=document.querySelectorAll('.tag')
+function update(){
+  const ratio=slider.valueAsNumber
+  slider.parentNode.style.setProperty('--split',ratio+'%')
+  tags[0].hidden=ratio<12
+  tags[1].hidden=ratio>88
+}
+slider.oninput=update
+for(const button of document.querySelectorAll('button')){
+  button.onclick=()=>{
+    for(const b of document.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b===button))
+    const src=button.dataset.src
+    document.getElementById('now').src=src+'.jpg'
+    document.getElementById('old').src=src+'-before.jpg'
+    slider.value=49
+    update()
+  }
+}
+</script>
+</html>

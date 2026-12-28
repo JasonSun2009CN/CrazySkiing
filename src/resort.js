@@ -258,8 +258,8 @@ export function resortDetails(scene,env,uniforms,lightCode){
   }
   const cabin=env.lifts.length?gondolaModel():null
   const cables=env.lifts.map(t=>lift(scene,t,material,cabin))
-  return (s,time)=>{
-    for(const {s:at,m,end} of chunks)m.visible=at<s+282&&(end??at)>s-23
+  return (s,time,back)=>{
+    for(const {s:at,m,end} of chunks)m.visible=at<s+282&&(end??at)>s-(back?286:23)
     for(const line of cables)line(s,time)
   }
 }

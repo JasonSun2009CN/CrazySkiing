@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {random} from './course.js'
+import {openWater,fjordCoast} from './lake.js'
 import range from '../assets/wall.webp'
 import dusk from '../assets/dusk.webp'
 import fjord from '../assets/fjord.webp'
@@ -51,13 +52,20 @@ function skyline(image) {
     ridge[x]=y
   }
   canvas.width=canvas.height=1
-  const shape=new Uint8Array(w)
+  // A single 8-bit height makes the background jump several pixels
+  // between neighbouring columns as the camera pans across the lake.
+  const shape=new Uint8Array(w*4)
   for(let x=0;x<w;x++){
     const median=Array.from(ridge.subarray(Math.max(0,x-12),x+13)).sort((a,b)=>a-b)
     const y=Math.max(ridge[x],median[median.length>>1]-6)
-    shape[x]=Math.round((1-y/h)*255)
+    const top=Math.round((1-y/h)*255*256)
+    const foot=Math.round(fjordCoast((x+.5)/w)*255*256)
+    shape[4*x]=top>>8
+    shape[4*x+1]=top&255
+    shape[4*x+2]=foot>>8
+    shape[4*x+3]=foot&255
   }
-  const profile=new T.DataTexture(shape,w,1,T.RedFormat)
+  const profile=new T.DataTexture(shape,w,1,T.RGBAFormat)
   profile.wrapS=T.MirroredRepeatWrapping
   profile.magFilter=profile.minFilter=T.LinearFilter
   profile.needsUpdate=true
@@ -138,7 +146,7 @@ export function lighting(course){
 // Columnar curtains are evaluated in spherical coordinates, anchored to the
 // horizon. This is a moving sky above a stable photographic mountain skyline.
 const northernLights=`
-  uniform sampler2D grain,skyline;
+
   float noise1(float x){
     return texture2D(grain,vec2(x/256.,.113)).r-.5;
   }
@@ -162,53 +170,96 @@ const northernLights=`
     return intensity*vertical*(green*curve+ray*(.48*fringe+.61*beam)+red);
   }
 `
-export function skyDome(scene,uniforms,lightingCode){
-  const dome=mesh(scene,new T.SphereGeometry(1150,32,24),new T.ShaderMaterial({
-    side:T.BackSide,depthWrite:false,uniforms,
-    vertexShader:`
-      varying vec3 ray;
-      void main(){
-        ray=position;
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
-      }`,
-    fragmentShader:lightingCode+`
+// The visible valley is the lower part of the same panorama as the sky.
+// Blend to that exact ray below the horizon while the far terrain streams
+// in. Aurora and stars are above the skyline, so only the dome needs them.
+const panorama=openWater+`
       uniform sampler2D sky;
-      varying vec3 ray;
-      #ifdef NIGHT
-      ${northernLights}
-      #endif
-      void main(){
-        vec3 r=normalize(ray);
+      vec3 mountainView(vec3 r){
         float az=atan(r.x,-r.z);
+        float altitude=max(.01,cameraPosition.y-waterLevel);
+        float low=1.-smoothstep(30.,605.,altitude);
+        float angle=az*(1.-smoothstep(2.04,3.141593,abs(az)));
+        // Preserve the angular scale of the peaks on the run. Round off
+        // just the outer bearings so the camera can swing either way.
+        float wide=angle*inversesqrt(1.+angle*angle*.535);
         float h=asin(r.y);
         float h0=h-progress*.076;
         float pan=cameraPosition.x*.00008;
         #ifdef NIGHT
-          vec2 uv=vec2(.45+az*.413+pan,.361+h0*1.22);
+          float density=1.22;
+          vec2 uv=vec2(.45+az*.413+pan,.361+h0*density);
           vec3 high=vec3(.008,.017,.065);
         #elif defined(STORM)
-          vec2 uv=vec2(.433+az*.338+pan,.549+h0*1.40);
+          float density=1.40;
+          vec2 uv=vec2(.433+az*.338+pan,.549+h0*density);
           vec3 high=vec3(.43,.545,.69);
         #elif defined(SUNSET)
-          vec2 uv=vec2(.468+az*.376+pan,.52+h0*1.62);
+          float density=1.62;
+          vec2 uv=vec2(.468+az*.376+pan,.52+h0*density);
           vec3 high=vec3(.235,.299,.541);
         #else
-          vec2 uv=vec2(.401+az*.408+pan,.559+h0*1.77);
+          float density=1.77;
+          vec2 uv=vec2(.401+az*.408+pan,.559+h0*density);
           vec3 high=vec3(.03,.112,.325);
         #endif
+        // Join both sides of the panorama behind the skier. A reverse
+        // shot can cross the atan seam without flipping the skyline.
+        float wrap=smoothstep(1.28,3.141593,abs(az));
+        uv.x+=wrap*(sign(az)-az*(
+        #ifdef NIGHT
+          .413
+        #elif defined(STORM)
+          .338
+        #elif defined(SUNSET)
+          .376
+        #else
+          .408
+        #endif
+        ));
+        #ifdef NIGHT
+          float atLake=.514+.367*angle*inversesqrt(1.+angle*angle*(angle<0.?1.06:.545));
+        #elif defined(SUNSET)
+          float atLake=.468+.373*wide;
+        #elif defined(STORM)
+          float atLake=.433+.337*wide;
+        #else
+          float atLake=.407+.397*angle*inversesqrt(1.+angle*angle*(angle<0.?.713:.375));
+        #endif
+        uv.x=mix(uv.x,atLake+pan,low);
+        uv.x=1.-abs(mod(uv.x,2.)-1.);
+        az=mix(az,sin(az)*2.,wrap);
+        vec2 coast=lakeHorizon(uv.x,az,altitude);
+        float v0=uv.y;
+        float shoreV=v0+(coast.y-h)*density;
+        float mirrorHeight=abs(h-coast.y);
+        float d=altitude/max(.00001,-r.y);
+        vec2 p=cameraPosition.xz+d*r.xz;
+        vec2 wave=vec2(0.);
+        bool lake=h<coast.y;
+        if(lake){
+          wave=ripples(p)*smoothstep(0.,.04,mirrorHeight);
+          uv.x+=wave.x*.005;
+          mirrorHeight=max(0.,mirrorHeight+.022*wave.y);
+          h=coast.y+mirrorHeight;
+        }
+        float slope=density+max(0.,shoreV-coast.x)*1.88;
+        uv.y=coast.x+mirrorHeight*slope;
         vec3 color=texture2D(sky,uv).rgb;
         color=mix(color,high,smoothstep(.94,1.29,uv.y));
         color=mix(color,mist,1.-smoothstep(-.095,.112,uv.y));
         #ifdef NIGHT
-          float edge=texture2D(skyline,vec2(uv.x,.5)).r;
+          #ifdef FULL_SKY
+          float edge=unpackHeight(texture2D(skyline,vec2(uv.x,.5)).rg);
           float above=smoothstep(.002,.016,uv.y-edge);
           float t=clock*.42;
           vec3 aurora=oval(az,h,.18,t)+.54*oval(az+.75,h-.122,-.28,t+.93);
           color+=aurora*above*(.74+.48*smoothstep(.02,.16,uv.y-edge));
-          vec2 p=vec2(az,h)*332.;
-          float star=texture2D(grain,(floor(p)+.5)/256.).g;
-          float spot=max(0.,1.-length(fract(p)-.5)*2.65);
-          color+=step(.987,star)*spot*(.5+.28*sin(7.*p.y+clock*1.9))*above;
+          vec2 starCoord=vec2(az,h)*332.;
+          float star=texture2D(grain,(floor(starCoord)+.5)/256.).g;
+          float spot=max(0.,1.-length(fract(starCoord)-.5)*2.65);
+          color+=step(.987,star)*spot*(.5+.28*sin(7.*starCoord.y+clock*1.9))*above;
+          #endif
           color+=.036*vec3(.15,.86,1.)*exp(-abs(h-.05)*4.);
         #elif defined(STORM)
           color=mix(color,mist,.095+squall()*.834);
@@ -231,7 +282,61 @@ export function skyDome(scene,uniforms,lightingCode){
           float l=distance(r,raySun);
           color+=glint*(halo/(.067+l*l)+.48*exp(-l*22.)+.84*(1.-smoothstep(.012,.015,l)));
         #endif
-        gl_FragColor=vec4(color,1.);
+        #ifndef NIGHT
+          color=mix(color,mist,.25*exp(-mirrorHeight*27.));
+        #endif
+        if(lake){
+          float beyond=-p.y-finishLine-beachAt(p.x);
+          float depth=clamp(beyond*.194,0.,38.);
+          #ifdef NIGHT
+            // Keep the original photographic lights reflected across the fjord.
+            float nativeV=coast.x-mirrorHeight*1.22;
+            vec3 fjord=texture2D(sky,vec2(uv.x,max(.005,nativeV))).rgb;
+            float amount=smoothstep(.006,.071,nativeV)*smoothstep(32.,300.,d);
+            color=mix(color,fjord,amount*.87);
+          #endif
+          vec3 water=lakeColor(color,p,wave,r,d,depth);
+          float nearHaze=smoothstep(323.,888.,d);
+          float exposed=mix(1.,smoothstep(-57.,55.,beyond),nearHaze);
+          #ifdef NIGHT
+            water=mix(water,texture2D(sky,vec2(uv.x,max(.002,v0))).rgb,1.-low);
+          #endif
+          color=mix(texture2D(sky,vec2(uv.x,max(.012,v0))).rgb,water,exposed);
+        }
+        return color;
+      }`
+
+export const distanceFade=panorama+`
+  uniform vec2 horizon;
+  vec3 valley(vec3 c,vec3 world){
+    float ahead=cameraPosition.z-world.z;
+    if(ahead<horizon.x)return c;
+    float haze=smoothstep(horizon.x,horizon.y,ahead);
+    return mix(c,mountainView(normalize(world-cameraPosition)),haze);
+  }
+`
+
+export function skyDome(scene,uniforms,lightingCode){
+  const dome=mesh(scene,new T.SphereGeometry(1150,32,24),new T.ShaderMaterial({
+    side:T.BackSide,depthWrite:false,uniforms,
+    vertexShader:`
+      varying vec3 ray;
+      void main(){
+        ray=position;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:lightingCode+`
+      varying vec3 ray;
+      #define FULL_SKY
+      #ifdef NIGHT
+      vec3 oval(float az,float el,float shift,float t);
+      #endif
+      ${panorama}
+      #ifdef NIGHT
+      ${northernLights}
+      #endif
+      void main(){
+        gl_FragColor=vec4(mountainView(normalize(ray)),1.);
       }`
   }))
   dome.renderOrder=10

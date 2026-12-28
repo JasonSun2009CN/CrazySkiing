@@ -30,6 +30,10 @@
     <h1 id="title">First Light</h1>
     <p id="message" aria-live="polite"></p>
     <p id="detail"></p>
+    <button id="gateSetup" aria-haspopup="dialog" aria-controls="gatePanel" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg>
+      Gate setup <span id="layout"></span>
+    </button>
     <div class="actions">
       <button id="play"><span id="label">Drop in</span><svg viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
       <button id="guide"><svg viewBox="0 0 24 24"><path d="M6 4 20 12 6 20z"/></svg>Guided run</button>
@@ -50,6 +54,7 @@
   </div>
   <p class="touch">Drag left or right to carve</p>
   <div id="record"></div>
+  <p id="invitation">I know this is fun, but why not try skiing for real?</p>
 </footer>
 <div id="notice" role="status" hidden></div>
 <div id="countdown" hidden></div>
@@ -61,7 +66,30 @@
 <div id="feedback" hidden></div>
 <div id="direction" hidden></div>
 <div id="touch" class="touch"><button id="brake">Brake</button><button id="tuck">Tuck</button><button id="jump">Jump</button></div>
+<div id="finishStrip"><span>Finish &nbsp; <strong id="finalClock"></strong></span>
+  <button id="skip">Skip <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5l10 7-10 7zM18 5v14"/></svg></button>
+</div>
 <div id="loading" role="status">Preparing the mountain…</div>
+<dialog id="gatePanel" aria-labelledby="gateHeading">
+  <form id="adjustGates">
+    <button id="closeGates" type="button" aria-label="Cancel changes"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+    <h2 id="gateHeading">Gate setup</h2>
+    <p id="configuration" aria-live="polite"></p>
+    <div class="gate-field">
+      <label for="spacing">Distance between gates</label>
+      <div class="measurement"><input id="spacing" type="number" required step="1" inputmode="numeric"> m</div>
+      <input id="spacingSlider" type="range" step="1" aria-label="Distance between gates in metres">
+    </div>
+    <div class="gate-field">
+      <div class="width-target"><label for="flagTarget">Edit width for</label><select id="flagTarget"></select></div>
+      <label for="width">Distance between flags</label>
+      <div class="measurement"><input id="width" type="number" required step="1" inputmode="numeric"> m</div>
+      <input id="widthSlider" type="range" step="1" aria-label="Distance between flags in metres">
+    </div>
+    <p class="rule" id="gateHint">Each layout has its own best time.</p>
+    <div class="gate-actions"><button id="defaults" type="button">Reset</button><button id="applyGates" type="submit">Apply</button></div>
+  </form>
+</dialog>
 <dialog id="panel">
   <form method="dialog"><button aria-label="Close settings"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></svg></button></form>
   <h2>Settings</h2>

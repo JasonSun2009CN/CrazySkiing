@@ -1,3 +1,4 @@
+import {installClock} from './frame-clock.mjs'
 import {chromium} from 'playwright-core'
 import {pathToFileURL} from 'node:url'
 import assert from 'node:assert/strict'
@@ -32,26 +33,7 @@ try{
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))
   page.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,400))})
-  await page.addInitScript(()=>{
-    const request=window.requestAnimationFrame.bind(window)
-    const clock=performance.now.bind(performance)
-    let t,queue=[]
-    window.requestAnimationFrame=fn=>request(time=>t==null?fn(time):queue.push(fn))
-    window.lockTime=async()=>{
-      t=clock()
-      performance.now=()=>t
-      await new Promise(resolve=>request(()=>request(resolve)))
-    }
-    window.framesBy=(frames,ms=125)=>{
-      for(let i=0;i<frames;i++){
-        t+=ms
-        const fns=queue;queue=[]
-        for(const fn of fns)fn(t)
-      }
-    }
-    const scheduled=window.requestAnimationFrame
-    window.requestAnimationFrame=fn=>t==null?scheduled(fn):queue.push(fn)
-  })
+  await installClock(page)
   await page.goto(pathToFileURL('CrazySkiing.html').href)
   await page.waitForSelector('body[data-state=ready] #track')
   await page.click('#track')
@@ -97,6 +79,23 @@ try{
     assert.equal(result[3],'New personal best')
     assert.ok(result[4].endsWith(total))
     assert.equal(result[5],total)
+    assert.ok(await page.isVisible('#skip'))
+    await page.evaluate(()=>window.framesBy(12))
+    assert.equal(await page.textContent('#finalClock'),total)
+    if(skip)await page.evaluate(()=>{document.getElementById('skip').click();window.framesBy(1)})
+    else await page.evaluate(()=>window.framesBy(40))
+    assert.ok(await page.isVisible('#home'))
+    assert.equal(await page.isVisible('#skip'),false)
+    assert.equal(await page.textContent('#timer'),total)
+    await page.screenshot({path:'.test-output/result-'+(skip?'skip':'complete')+'.jpg',quality:95})
+  }
+  for(const [width,height] of [[844,390],[390,844],[375,667],[320,568]]){
+    await page.setViewportSize({width,height})
+    await page.evaluate(()=>{
+      window.dispatchEvent(new Event('resize'))
+      window.framesBy(2)
+    })
+    await page.screenshot({path:'.test-output/result-'+width+'.jpg',quality:95})
   }
   assert.deepEqual(errors,[])
 }finally{await browser.close()}

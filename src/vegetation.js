@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {mesh,Batch} from './scenery.js'
+import {mesh,Batch,distanceFade} from './scenery.js'
 import {lowerBound} from './course.js'
 
 function canopyModel(layers){
@@ -27,14 +27,14 @@ function canopyModel(layers){
   return g
 }
 
-function treesGeometry(trees,start,end,layers){
+function treesGeometry(trees,start,end,layers,band){
   const g=canopyModel(layers)
   const root=[],params=[]
   for(let i=start;i<end;i++){
     const tree=trees[i]
-    if(layers>1 && Math.abs(tree.x)>125)continue
+    if(band==='outer'&&Math.abs(tree.x)<=125||band==='inner'&&Math.abs(tree.x)>125)continue
     root.push(tree.x,tree.y,-tree.s,tree.h)
-    params.push(tree.w*[1.8,1.02,1.54,1.86,1.32,1.95,1.63,1.45,1.65][tree.type],tree.type,tree.rot,tree.shade)
+    params.push(tree.w*[1.8,1.02,1.54,1.86,1.32,1.95,1.63,1.45,1.65][tree.type],tree.type,tree.rot,layers===1?-1-tree.shade:tree.shade)
   }
   g.setAttribute('root',new T.InstancedBufferAttribute(Float32Array.from(root),4))
   g.setAttribute('params',new T.InstancedBufferAttribute(Float32Array.from(params),4))
@@ -47,14 +47,21 @@ export function wood(scene,course,env,uniforms,lightCode) {
     vertexShader:`
       attribute vec4 root,params;
       varying vec2 vUv;
-      varying float dist,tint,id;
-      uniform float clock;
+      varying float dist,tint,id,lakeside;
+      varying vec3 treePos;
+      uniform float clock,finishLine,externalView;
       void main(){
         id=params.y;
         float col=mod(id,3.);
         float angle=(params.z-.5)*1.22;
         mat2 rot=mat2(cos(angle),sin(angle),-sin(angle),cos(angle));
         vec2 offset=rot*position.xz*params.x;
+        lakeside=smoothstep(finishLine-65.,finishLine+38.,-root.z);
+        if(params.w<0. && (lakeside>0.||externalView>.5)){
+          vec2 toEye=normalize(cameraPosition.xz-root.xz);
+          vec2 across=vec2(toEye.y,-toEye.x);
+          offset=mix(offset,across*(position.x*params.x*(1.+.17*lakeside)),max(lakeside,externalView));
+        }
         vec3 pos=root.xyz+vec3(offset.x,position.y*root.w,offset.y);
         pos.x+=position.y*(params.z-.5)*1.24;
         pos.x+=.056*pow(uv.y,3.)*sin(clock*1.32+root.x+root.y);
@@ -63,14 +70,16 @@ export function wood(scene,course,env,uniforms,lightCode) {
         float pivot=id==0. ? -.037 : (id==1. ? -.035 : (id==2. ? .002 : 0.));
         if(id>5.5)pivot=id<6.5?-.013:(id<7.5?-.045:-.17);
         vUv=vec2((col+clamp(u+pivot,.011,.989))/3.,uv.y*.996+.002);
-        tint=(.83+params.w*.27)*(.52+.61*uv.y);
+        tint=(.83+(params.w<0.?-1.-params.w:params.w)*.27)*(.52+.61*uv.y);
+        treePos=pos;
         vec4 mv=viewMatrix*vec4(pos,1.);
         dist=length(mv.xyz);
         gl_Position=projectionMatrix*mv;
       }`,
-    fragmentShader:lightCode+`
+    fragmentShader:lightCode+distanceFade+`
       varying vec2 vUv;
-      varying float dist,tint,id;
+      varying float dist,tint,id,lakeside;
+      varying vec3 treePos;
       uniform sampler2D spruce,pines;
       #ifdef STORM
         uniform sampler2D birch;
@@ -80,7 +89,7 @@ export function wood(scene,course,env,uniforms,lightCode) {
         #ifdef STORM
           if(id>5.5)t=texture2D(birch,vUv);
         #endif
-        if(t.a<.47 || abs(fract(vUv.x*3.)-.5)>.487)discard;
+        if(treePos.y<waterLevel||t.a<.47-.112*lakeside*smoothstep(90.,280.,dist) || abs(fract(vUv.x*3.)-.5)>.487)discard;
         vec3 c=(t.rgb-.37)*1.06*tint+.364*tint;
         #ifdef NIGHT
           float l=dot(c,vec3(.26,.58,.16));
@@ -95,7 +104,12 @@ export function wood(scene,course,env,uniforms,lightCode) {
           if(id>2.5)c=mix(c,vec3(dot(c,vec3(.25,.6,.15))),.56);
           c*=vec3(.966,.978,1.01);
         #endif
-        gl_FragColor=vec4(fog(c,dist),1.);
+        c*=1.-lakeside*(.23+.12*(1.-tint));
+        vec3 haze=fog(c,dist);
+        #ifndef STORM
+          haze=mix(haze,c,.48*lakeside);
+        #endif
+        gl_FragColor=vec4(valley(haze,treePos),1.);
       }`
   })
   const trunkMaterial=new T.ShaderMaterial({uniforms,side:T.DoubleSide,
@@ -125,12 +139,13 @@ export function wood(scene,course,env,uniforms,lightCode) {
   const step=48
   for(let s=-step;s<course.finish+430;s+=step){
     const start=lowerBound(trees,s),end=lowerBound(trees,s+step)
-    const create=layers=>{
-      const m=mesh(scene,treesGeometry(trees,start,end,layers),mat)
+    const lakeBand=s>=course.finish-192
+    const create=(layers,band)=>{
+      const m=mesh(scene,treesGeometry(trees,start,end,layers,band),mat)
       m.frustumCulled=false
       return m
     }
-    chunks.push({s,start,end,far:create(1),near:null,bark:null,create})
+    chunks.push({s,start,end,far:create(1,lakeBand?'inner':'all'),outer:lakeBand?create(1,'outer'):null,near:null,bark:null,create})
   }
   function trunks(start,end){
     const b=new Batch()
@@ -151,9 +166,11 @@ export function wood(scene,course,env,uniforms,lightCode) {
     for(const chunk of chunks){
       const d=chunk.s-s
       const close=d>=-82 && d<(low?42:87)
-      chunk.far.visible=!close&&d>=-82 && d<(low?301:407)
+      const active=d>=(s>=course.finish?-355:-82) && d<uniforms.horizon.value.y+8
+      chunk.far.visible=active&&!close
+      if(chunk.outer)chunk.outer.visible=active
       if(close&&!chunk.near){
-        chunk.near=chunk.create(3)
+        chunk.near=chunk.create(3,'inner')
         chunk.bark=trunks(chunk.start,chunk.end)
       }else if(!close&&chunk.near){
         for(const obj of [chunk.near,chunk.bark]){scene.remove(obj);obj.geometry.dispose()}
@@ -193,10 +210,11 @@ export function granite(scene,env,uniforms,lightCode){
         pos=position;n=normal;layer=color;
         gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
       }`,
-    fragmentShader:lightCode+`
+    fragmentShader:lightCode+distanceFade+`
       varying vec3 pos,n,layer;
       uniform sampler2D granite;
       void main(){
+        if(pos.y<waterLevel)discard;
         vec3 smoothN=normalize(n);
         vec3 faceN=normalize(cross(dFdx(pos),dFdy(pos)));
         if(faceN.y*smoothN.y<0. && dot(faceN,smoothN)<0.)faceN=-faceN;
@@ -214,7 +232,7 @@ export function granite(scene,env,uniforms,lightCode){
         float level=smoothstep(-.12,.48,dot(smoothN,sun));
         vec3 snow=snowColour(level*.91)*(.9+tex.b*.19);
         float ao=smoothstep(-.22,.78,layer.x)*.36+.64;
-        gl_FragColor=vec4(fog(mix(rock,snow,cover)*ao,distance(pos,cameraPosition)),1.);
+        gl_FragColor=vec4(valley(fog(mix(rock,snow,cover)*ao,distance(pos,cameraPosition)),pos),1.);
       }`
   })
   const pieces=[]
@@ -223,5 +241,8 @@ export function granite(scene,env,uniforms,lightCode){
     while(i<env.rocks.length&&env.rocks[i].s<s+64)crag(b,env.rocks[i++])
     pieces.push({s,m:mesh(scene,b.geometry(true),material)})
   }
-  return s=>{for(const o of pieces)o.m.visible=o.s>s-98&&o.s<s+296}
+  return (s,back)=>{
+    const front=s+uniforms.horizon.value.y+24
+    for(const o of pieces)o.m.visible=o.s>s-(back?280:98)&&o.s<front
+  }
 }

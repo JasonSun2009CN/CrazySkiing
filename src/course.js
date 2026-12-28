@@ -1,3 +1,5 @@
+import {shoreline} from './basin.js'
+
 // Across-slope is x. The downhill coordinate s maps to -z in the renderer.
 // Distances and heights are metres. The simulation consumes fixed 1/120 s steps.
 export const STEP = 1 / 120
@@ -20,7 +22,7 @@ export const routes = [
     terrain:'Cornice · Powder · Pine glades', difficulty:'Advanced',
     sections:[[0,'Summit cornice'],[36,'Rock shelf'],[145,'Open bowl'],[336,'Pine glade'],
       [750,'The traverse'],[1130,'Granite chute'],[1540,'Lower woods'],[2060,'The meadow']],
-    grade:.373, gateSpacing:62, gateWidth:12, firstGate:100
+    grade:.373, gateSpacing:63, gateWidth:12, firstGate:100
   },
   {
     id:'ember', name:'Ember Pass', region:'Dolomites', length:3200, seed:1894,
@@ -41,7 +43,7 @@ export const routes = [
     terrain:'Birch woods · Deep snow · Drifting mist', difficulty:'Intermediate',
     sections:[[0,'Caldera rim'],[220,'Upper birches'],[460,'Snow pillows'],[790,'Cloud line'],
       [1050,'Silver basin'],[1380,'Quiet woods'],[1700,'Last clearing']],
-    grade:.298, gateSpacing:66, gateWidth:13, firstGate:83
+    grade:.298, gateSpacing:68, gateWidth:13, firstGate:83
   }
 ]
 
@@ -68,14 +70,39 @@ function cornice(x,s) {
   return hillside
 }
 
+// Derive gate coordinates from integer metres. Anchor the grid at the
+// finish so the final split is the same distance as every other split.
+export const gateLimits={spacing:[35,150],width:[6,24]}
+export function gateSetup(route,options){
+  const metres=(name,value,fallback)=>Number.isFinite(value)?clamp(Math.round(value),...gateLimits[name]):fallback
+  const spacing=metres('spacing',options?.spacing,route.gateSpacing)
+  const width=metres('width',options?.width,route.gateWidth)
+  const count=1+Math.floor((route.length-route.firstGate)/spacing)
+  // Individual widths follow gate numbers. The arch remains the arch even
+  // when the number of gates changes. Discard out-of-range saved entries.
+  const widths={}
+  const flags=Array.from({length:count},(_,i)=>{
+    const key=i===count-1?'finish':i+1
+    const w=metres('width',options?.widths?.[key],width)
+    if(w!==width)widths[key]=w
+    return w
+  })
+  const minWidth=Math.min(...flags),maxWidth=Math.max(...flags)
+  const profile=minWidth===maxWidth?String(minWidth):flags.join('-')
+  return {spacing,width,widths,flags,minWidth,maxWidth,profile,count,first:route.length-(count-1)*spacing}
+}
+
 // Cache the long profile once per row of the terrain mesh. This also defines
 // exactly the same continuous surface under a moving pair of skis.
-export function createCourse(route=routes[0], track=false) {
+export function createCourse(route=routes[0], track=false, options) {
+  const setup=gateSetup(route,options)
   const alpine = route.id==='first', night = route.id==='aurora', resort = route.id==='ember'
   const storm=route.id==='snow'
   const finish = route.length
   const soft = resort ? .36 : night ? .78 : 1
   const shifts = route.seed % 7
+  // Room for half the widest gate, the lateral slalom offset and flags.
+  const raceClear=track?Math.max(route.gateWidth,setup.maxWidth)*.5+11:0
   function center(s) {
     if (alpine) {
       const chute = between(s,1050,1470,180)
@@ -95,9 +122,9 @@ export function createCourse(route=routes[0], track=false) {
       : resort ? 19+3*sin(.017*s)+8*between(s,920,1230)+6*between(s,2480,2830)
       : 11+2*sin(.032*s) + 24*(1-ease(42,365,s)) + 16*between(s,920,1240) +
         17*between(s,2150,2460)
-    return Math.max(track ? route.gateWidth*.5+10 : 6, width) + 17*ease(finish-180,finish-12,s)
+    return Math.max(raceClear||6,width) + 17*ease(finish-180,finish-12,s)
   }
-  function row(s) {
+  function mountainRow(s) {
     const line = center(s)
     const early = alpine ? 1-ease(98,205,s) : 0
     const ramp = ease(50,235,s)
@@ -111,7 +138,7 @@ export function createCourse(route=routes[0], track=false) {
     if(!resort) {
       const lips=storm ? [199,310,532,603,694,838,1201,1319,1590,1703,1897] : alpine ? [260,524,808,1029,1345,1630,1890,2057,2254] : [165,407,761,1072,1485,1817,2106,2348,2620]
       for(const t of lips) {
-        if(abs(t-s)<25)roller+=(.87+.24*sin(t))*bump((s-t)/5.3)
+        if(abs(t-s)<25)roller+=(.87+.24*sin(t))*bump((s-t)/(track?7.4:5.3))
       }
     }
     return x=>{
@@ -134,8 +161,31 @@ export function createCourse(route=routes[0], track=false) {
           side*(ripples*(.23+.42*high) + bench + early*.74*sin(.21*s+.09*x)*sin(.086*s-.056*x)) )
     }
   }
+  // Ease the last pitch out onto a snow shelf. The runout continues past
+  // the timing line. All render meshes, the guide and the camera sample it.
+  const lakeY=mountainRow(finish-136)(center(finish-136)) - 68*(route.grade+.052) - 1.89
+  const shore=shoreline(route)
+  function row(s){
+    const r=finish-s
+    if(r>=150)return mountainRow(s)
+    const high=r>48?mountainRow(s):null
+    const blend=ease(48,150,r)
+    const fall=.052*Math.max(0,r)+(route.grade-.052)*Math.max(0,r)**2/272
+    const flats=1.89+fall
+    return x=>{
+      const coast=shore(x),d=coast-s
+      const drift=.37*sin(x*.129+s*.09)+.22*cos(.043*x-.25*s)
+      const apron=flats+ease(1,97,r)*(drift+ease(24,84,abs(x-center(s)))*2.9)
+      const ledge=.119*(2*ease(-.44,.44,d)-1)+d*(d<0?.188:1.77/(coast-finish))+.09*drift*ease(.6,3.2,d)
+      const snow=ledge+(apron-ledge)*ease(-11,0,r)
+      const cliffs=ease(96,206,abs(x))*ease(0,46,d)*(14+4.5*sin(x*.055+s*.037)+3.1*cos(x*.11-s*.026))
+      const y=lakeY+snow+cliffs
+      return high?y+(high(x)-y)*blend:y
+    }
+  }
   const height=(x,s)=>row(s)(x)
   function section(s) {
+    if(s>=finish-115)return 'Lakeshore'
     for (let i=route.sections.length-1; i>0; i--) {
       if(s>=route.sections[i][0])return route.sections[i][1]
     }
@@ -150,16 +200,14 @@ export function createCourse(route=routes[0], track=false) {
   const gates=[]
   if(track){
     const rand=random(route.seed+77)
-    let s=route.firstGate
-    while(s<finish-62){
-      const i=gates.length
+    const {spacing,flags,count,first}=setup
+    for(let i=0;i<count;i++){
+      const s=first+i*spacing
       const sign=i%2===1?-1:1
-      const offset = (resort?6.5:5.1)+rand()*2.4
-      const width=route.gateWidth+(i<3?2.2:0)+.7*(rand()-.5)
-      gates.push({s, x:center(s)+sign*offset*(i===0?.39:1), width, id:i})
-      s+=Math.round(route.gateSpacing*(.93+.14*rand()))
+      const last=i===count-1
+      const offset=((resort?6.5:5.1)+rand()*2.4)*clamp((spacing/62)**1.48)
+      gates.push({s,x:center(s)+(last?0:sign*offset*(i===0?.39:1)),width:flags[i],id:i,finish:last})
     }
-    gates.push({s:finish,x:center(finish),width:19,id:gates.length,finish:true})
   }
 
   // A smooth race line through each gate. Use relative offsets so even the
@@ -172,7 +220,7 @@ export function createCourse(route=routes[0], track=false) {
     const from=a?a.x-center(a.s):0, to=b.x-center(b.s)
     return center(s)+from+(to-from)*ease(a?.s??pre,b.s,s)
   }
-  return {route,alpine,resort,night,storm,finish,track,center,height,row,clearing,section,gates,
+  return {route,alpine,resort,night,storm,finish,track,setup,raceClear,center,height,row,clearing,section,gates,lakeY,shore,
           path:track?raceLine:guideLine}
 }
 
@@ -189,7 +237,7 @@ export function lowerBound(items,s) {
 export function initial(course,s=0) {
   const x=s===0 ? 0 : course.path(s)
   return {s,x,y:course.height(x,s),speed:0,angle:0,edge:0,air:0,vy:0,landing:0,
-    time:0,top:0,touchdown:-1,impact:0,flight:0,drop:0,airtime:0,carve:0}
+    lastTurn:0,turnAt:-Infinity,time:0,top:0,touchdown:-1,impact:0,flight:0,drop:0,airtime:0,carve:0}
 }
 
 // The guide uses only the same edge inputs the player can apply. Look past
@@ -205,6 +253,10 @@ export function step(course,p,input,obstacles,dt=STEP) {
   const prevY=p.y, prevS=p.s
   const {height}=course
   p.time+=dt
+  if(abs(steer)>.2){
+    p.lastTurn=Math.sign(steer)
+    p.turnAt=p.time
+  }
   p.edge+=(steer-p.edge)*(1-exp(-dt*6.85))
   const grounded=p.air<.001
   const slope=(height(p.x,p.s-.72)-height(p.x,p.s+.72))/1.44
@@ -258,6 +310,8 @@ export function step(course,p,input,obstacles,dt=STEP) {
     p.time-=overshoot*dt
     p.x-=sinA*distance*overshoot
     p.s=course.finish
+    p.y=height(p.x,p.s)+p.air
+    p.drop=height(0,0)-p.y
     return 'finish'
   }
 }

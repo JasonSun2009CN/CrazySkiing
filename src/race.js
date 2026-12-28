@@ -28,7 +28,8 @@ export function scoreGate(race,gates,prevX,prevS,prevTime,p) {
 }
 
 export function recordKey(course){
-  return 'crazy-skiing:v2:'+course.route.id+':'+(course.track?'track':'free')
+  const mode=course.track?'track:'+course.setup.spacing+':'+course.setup.profile:'free'
+  return 'crazy-skiing:v3:'+course.route.id+':'+mode
 }
 const memory=new Map()
 export function getBest(course){

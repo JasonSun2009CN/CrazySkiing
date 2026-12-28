@@ -22,7 +22,7 @@ function flags(course,gate) {
         if(row&&i)b.quad(r-16,r-15,r,r-1)
       }
     }
-    const poleHeight=finish?7.6:h
+    const poleHeight=finish?5.6+Math.min(2,width*.14):h
     const radius=finish?.29:.068
     const steps=9
     for(let j=0;j<2;j++)for(let k=0;k<=steps;k++){
@@ -40,7 +40,7 @@ function flags(course,gate) {
   if(finish){
     for(let j=0;j<2;j++)for(let i=0;i<=36;i++){
       const t=i/36
-      const r=b.vertex(x+width*(t-.5),roof+5.35+j*2-.29*Math.sin(t*Math.PI),-s+.1,t,j,0,0,3)
+      const r=b.vertex(x+width*(t-.5),roof+5.35+j*Math.min(2,width*.14)-.18*Math.sin(t*Math.PI),-s+.1,t,j,0,0,3)
       if(i&&j)b.quad(r-38,r-37,r,r-1)
     }
   }
@@ -113,7 +113,10 @@ export function gateCourse(scene,course,uniforms,lighting){
           c*=.84+.152*cos(vUv.x*6.28);
         }else if(data.z<2.5){
           c=mix(race,litSnow,.58);
-        }else c=texture2D(banner,vUv).rgb;
+        }else {
+          vec2 textUV=vec2(gl_FrontFacing?vUv.x:1.-vUv.x,vUv.y);
+          c=texture2D(banner,textUV).rgb;
+        }
         #ifdef STORM
           gl_FragColor=vec4(fog(c,dist*.48),1.);
         #else
@@ -126,7 +129,7 @@ export function gateCourse(scene,course,uniforms,lighting){
     draw(s){
       for(let i=0;i<objects.length;i++){
         const d=course.gates[i].s-s
-        objects[i].visible=d>=-5 && d<252
+        objects[i].visible=d>=(s>=course.finish?-155:-5) && d<252
       }
     },
     dispose(){banner.dispose()}

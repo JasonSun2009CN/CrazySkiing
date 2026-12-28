@@ -9,7 +9,7 @@ const whiteIce=0xcbdbe1,trim=0xcba576,orange=0xea5118, metal=0xacb5be, powder=0x
 
 // Bake the individual cuts of cloth, pads and stitches into one mesh per
 // moving part. Materials use the local coordinates, so fabric follows the arm.
-class Pieces {
+export class Pieces {
   position=[]; normal=[]; colour=[]; indices=[]
   add(geo,tint,origin=[0,0,0],rotation=[0,0,0],scale=[1,1,1]){
     const transform=new T.Matrix4().compose(vec(...origin),new T.Quaternion().setFromEuler(new T.Euler(...rotation)),vec(...scale))
@@ -61,7 +61,7 @@ class Pieces {
     return m
   }
 }
-function textile(){
+export function textile(){
   const rand=random(5957)
   const fabric=new T.DataTexture(Uint8Array.from({length:256*256},()=>rand()*255),256,256,T.RedFormat)
   fabric.wrapS=fabric.wrapT=T.RepeatWrapping
@@ -70,6 +70,7 @@ function textile(){
   fabric.generateMipmaps=true
   fabric.needsUpdate=true
   const m=new T.MeshPhongMaterial({vertexColors:true,specular:0x272626,shininess:21,side:T.DoubleSide})
+  m.userData.fabric=fabric
   const frosting=m.userData.frost={value:0}
   m.onBeforeCompile=shader=>{
     shader.uniforms.fabric={value:fabric}
@@ -137,7 +138,7 @@ function sleeve(scene,side,mat){
   return b.mesh(scene,mat)
 }
 
-function glove(scene,k,mat){
+export function glove(scene,k,mat){
   const b=new Pieces()
   const tan=k<0?0xbf814b:0x5e3924
   // The palm arches around the grip. The four bent fingers are separate
@@ -179,7 +180,7 @@ function glove(scene,k,mat){
   return b.mesh(scene,mat)
 }
 
-function pole(scene,mat){
+export function pole(scene,mat){
   const b=new Pieces()
   b.cylinder(dark,[0,-.549,0],.0082,.0044,1.04)
   b.cylinder(metal,[0,-.068,0],.012,.009,.032)
